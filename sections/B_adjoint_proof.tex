@@ -1,0 +1,62 @@
+\section{Derivation of the adjoint sensitivity method}
+\label{app:adjoint}
+
+\paragraph{Enforce the dynamics.}
+Write \(F(\theta)=\ell(z(T;\theta))\) for fixed \(z(0)\) and \(T\).
+Introduce a time-dependent multiplier \(a\) to retain the ODE constraint
+while taking variations with respect to \(z\) and \(\theta\):
+\[
+ \mathcal L(z,a,\theta)=\ell(z(T))
+ +\int_0^T a^\top\bigl(f(z,t,\theta)-\dot z\bigr)\,dt .
+\]
+On a forward solution \(\mathcal L=F\), and variation in \(a\) vanishes
+because it multiplies the residual. Let \(\eta=\delta z\) and
+\(\xi=\delta\theta\).
+
+\paragraph{Move the derivative onto the multiplier.}
+Integrating \(-a^\top\dot\eta\) by parts exposes the terminal perturbation
+and leaves the state variation undifferentiated:
+\[
+ \delta\mathcal L
+ = \bigl(\nabla\ell(z(T))-a(T)\bigr)^\top\eta(T)+a(0)^\top\eta(0)
+ +\int_0^T \left[(\dot a+f_z^\top a)^\top\eta
+                 +(f_\theta^\top a)^\top\xi\right]\,dt .
+\]
+Here \(f_z=\partial_z f\) and \(f_\theta=\partial_\theta f\), evaluated
+along the forward trajectory. The initial term drops out since
+\(\eta(0)=0\).
+
+\paragraph{Eliminate the unknown state perturbation.}
+Choose the terminal condition to cancel the terminal coefficient and
+the costate equation to cancel the coefficient of \(\eta\) in the integral:
+\[
+ a(T)=\nabla\ell(z(T)),\qquad \dot a=-f_z^\top a .
+\]
+This is the Pontryagin costate for the Hamiltonian \(a^\top f\).
+Only the weight variation remains. Since the cancellation holds for every
+\(\xi\), it identifies the gradient:
+\[
+ \nabla_\theta F = \int_0^T f_\theta^\top a\,dt
+                 = -\int_T^0 f_\theta^\top a\,dt .
+\]
+The second expression gives the orientation used by the backward solve.
+
+\paragraph{Accumulate the gradient while reconstructing the state.}
+Set \(g(T)=0\) and evolve \(\dot g=-f_\theta^\top a\) along the
+backward trajectory. Then \(g(0)=\nabla_\theta F\). Algorithm 1 thus
+integrates \((z,a,g)\) with right-hand side
+\((f,-f_z^\top a,-f_\theta^\top a)\), initialized at
+\((z(T),\nabla\ell(z(T)),0)\) \citep{chen2018neural}.
+The field evaluation reconstructs the state needed by both products.
+
+At fixed state and parameter dimensions, the augmented vector and
+fixed-size solver workspace require \(\mathcal O(1)\) storage with respect
+to solver depth when the trajectory is reconstructed and only endpoints
+are saved. A reverse-mode vector-Jacobian product computes
+\((f_z^\top a,f_\theta^\top a)\) by differentiating \(a^\top f\) with
+respect to \((z,\theta)\) with \(a\) held fixed. For the usual differentiable
+primitives of the network, one reverse sweep costs a constant multiple
+of one evaluation of \(f\) in arithmetic, independent of solver depth.
+The notebook's small verification example uses explicit Jacobians.
+The constant storage statement excludes checkpoints and local
+differentiation workspace for the field.

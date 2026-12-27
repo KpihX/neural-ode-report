@@ -1,0 +1,377 @@
+\section{Part I: ODE-Net, the Adjoint and the Damped Pendulum}
+\label{sec:part1}
+
+\subsection{From the residual update to an initial value problem}
+
+Take \(z_{k+1}=z_k+f_\theta(z_k)\). For the autonomous field
+\(\dot z=f_\theta(z)\), the Euler update is
+\(z_{k+1}=z_k+h f_\theta(z_k)\). At \(h=1\) the two maps coincide, with a
+measured maximum difference of zero. Reusing the field across steps lets us
+change the integrator without changing the model. Distinct residual blocks
+can also be read as discretized updates with depth-dependent weights.
+
+We measure the maximum componentwise error at \(T=2\) as the grid is refined.
+The forced double integrator has \(\dot s=v\), \(\dot v=\sin t\), and exact
+solution \((s,v)=(t-\sin t,1-\cos t)\) from rest. For the unforced damped
+pendulum we use a tight Dopri8 solve as the reference. The fitted orders
+in Figure \ref{fig:convergence} are \(1.00\) and \(4.00\) for the double
+integrator and \(1.09\) and \(3.99\) for the pendulum. With adaptive
+integration the tolerance plays the role of the grid refinement parameter.
+At equal absolute and relative tolerances of \(10^{-7}\), Tsit5 and Dopri5
+take 35 and 34 attempted steps on this pendulum. These tolerances control
+an estimate of local error. We measure the endpoint error separately.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.93\linewidth]{assets/figures/00_convergence.png}
+\caption{Endpoint error on successively halved grids. The slopes on the three finest grids recover the expected first and fourth orders.}
+\label{fig:convergence}
+\end{figure}
+
+A convergence test presupposes a trajectory that can be approximated.
+Picard-Lindelöf ensures local existence and uniqueness when the field is
+continuous in time and locally Lipschitz in the state, uniformly on
+compact time intervals. On the full state space a uniform linear growth
+bound on a finite horizon prevents escape to infinity and gives continuation
+over that horizon (Appendix \ref{app:regularity}). Figure \ref{fig:ivp} separates
+three failures that call for different diagnoses.
+
+\begin{enumerate}
+\item From \(x(0)=0\), both \(x=0\) and \(x=t^2/4\) for \(t\ge0\) solve
+      \(\dot x=\sqrt{|x|}\). The field loses local Lipschitz continuity at zero.
+\item For \(\dot x=x^2\), \(x(0)=1\), the locally unique solution
+      \(x(t)=1/(1-t)\) escapes in finite time. Refining the step cannot extend
+      the solution through \(t=1\).
+\item For \(\dot x=-\operatorname{sign}(x)\), \(x(0)=1\), a trajectory
+      that sticks at zero has a corner at impact. Euler generally crosses
+      zero back and forth. Its peak-to-peak oscillation scales with \(h\).
+\end{enumerate}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth]{assets/figures/00_picard_failures.png}
+\caption{Three limits of the IVP formulation. A perturbed trajectory illustrates branch selection, the exact blow-up curve sets the finite horizon, and refinement shrinks relay chatter.}
+\label{fig:ivp}
+\end{figure}
+
+\FloatBarrier
+\subsection{The dynamics multiplier and Algorithm 1}
+
+Once a forward trajectory exists on \([0,T]\), the terminal loss
+\(\ell(z(T))\) still depends on every step that produced \(z(T)\). Full
+reverse-mode differentiation can retain all intermediate states. The
+continuous calculation asks for the multiplier of the differential equation
+instead. We take \(z(0)\) and \(T\) fixed, \(f\) jointly continuous with
+continuous first derivatives in \((z,\theta)\), and \(\ell\in C^1\).
+We require the forward solution and nearby parameter trajectories to exist
+on the entire interval (Appendix \ref{app:regularity}). Use the Lagrangian
+\[
+  \mathcal L(z,a,\theta)
+  =\ell(z(T))+
+    \int_0^T a(t)^\top \bigl(f(z(t),t,\theta)-\dot z(t)\bigr)\,dt .
+\]
+Integrating the term \(-a^\top\delta\dot z\) by parts gives
+\[
+\begin{aligned}
+ \delta_z\mathcal L
+  &= \bigl(\nabla\ell(z(T))-a(T)\bigr)^\top\delta z(T)
+     +\int_0^T \bigl(f_z^\top a+\dot a\bigr)^\top\delta z\,dt .
+\end{aligned}
+\]
+The term at zero vanishes because the initial state is fixed. Setting each
+coefficient to zero yields \(a(T)=\nabla\ell(z(T))\) and
+\(\dot a=-f_z^\top a\). These are the terminal condition and costate
+equation for the Pontryagin Hamiltonian \(a^\top f\) with zero running
+cost \citep{pontryagin1962}. On the constrained trajectory the remaining
+variation with respect to the weights gives
+\[
+ \nabla_\theta\ell(z(T))=\int_0^T f_\theta^\top a\,dt,
+\]
+where \(f_\theta=\partial f/\partial\theta\).
+
+Algorithm 1 of \citet{chen2018neural} implements this integral by evolving
+\[
+ (\dot z,\dot a,\dot g)=(f,-f_z^\top a,-f_\theta^\top a)
+ \quad\text{from}\quad
+ (z(T),\nabla\ell(z(T)),0)
+\]
+backwards to zero (Appendix \ref{app:adjoint}). The gradient is
+\(g(0)\). The backwards limits account for the minus sign in \(\dot g\).
+Our JAX implementation uses 64-bit arithmetic and Dopri5 with relative and
+absolute tolerances of \(10^{-12}\). The relative discrepancies are
+\(3.92\times10^{-12}\) against AD through fixed-step RK4 and
+\(4.79\times10^{-12}\) against AD through the adaptive Diffrax solve.
+Centered finite differences give \(5.63\times10^{-10}\), consistent with
+their greater sensitivity to numerical error in the loss
+(Figure \ref{fig:gradient}).
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.91\linewidth]{assets/figures/01_gradient_check.png}
+\caption{Three-parameter test of the continuous adjoint. The gradient components overlap visually, while relative discrepancy resolves the difference between the two AD checks and centered finite differences.}
+\label{fig:gradient}
+\end{figure}
+
+\subsection{What the memory saving costs}
+
+For \(L\) steps on the two-component test, a full tape retaining each state
+holds \(2L\) doubles. The continuous adjoint carries two state components,
+two costate components and three gradient components. At \(L=4096\) these
+counts are 65,536 B and 56 B, illustrating \(\mathcal O(L)\) and
+\(\mathcal O(1)\) retained state storage at fixed dimension
+(Figure \ref{fig:storage}). The count excludes solver work arrays,
+parameters and optimizer state.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.59\linewidth]{assets/figures/01_memory_scaling.png}
+\caption{Retained state payload for full-tape differentiation and Algorithm 1. Operations with saved observations or checkpoints retain additional states.}
+\label{fig:storage}
+\end{figure}
+
+The integration cost remains. In a tolerance sweep on the same small model,
+trained with AD through the solver, tightening the tolerance from
+\(10^{-3}\) to \(10^{-9}\) increases the final forward solve from 3 to
+17 attempts, corresponding to estimated function evaluation counts
+(NFE) of 19 and 103. The final losses are close for this problem.
+NFE depends on the field as well as the tolerance, and an evaluation
+of the augmented system includes derivative computations.
+
+There is also a numerical cost to freeing the forward states. The inverse of
+a contractive flow magnifies errors. In the reconstruction test the
+oscillator returns within \(1.86\times10^{-10}\) of its start, while the
+contractive system drifts by \(1.68\times10^{-4}\). Restarting from saved
+forward states over eight shorter segments brings the maximum local
+reconstruction error down to \(4.24\times10^{-10}\)
+(Figure \ref{fig:drift}). This recovers accuracy at the cost of retaining
+checkpoints. The v6 correction to Figure 3c reports a median backward/forward
+NFE ratio of about \(0.8\) over the reported tolerance range \citep{chen2018neural}.
+\citet{vanni2026} traced the earlier value of about \(0.5\) to a logging error.
+Our small gradient-check problem gives a ratio of about \(0.91\) under the
+notebook's counting convention.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.92\linewidth]{assets/figures/01_backward_drift.png}
+\caption{Backward reconstruction of a contractive two-mode system. Short segments bound how long the fast decaying component is amplified in reverse. The plotted error is the largest local reconstruction error.}
+\label{fig:drift}
+\end{figure}
+
+\subsection{Does one shared field suffice for classification?}
+
+On two noisy concentric rings, a shared two-dimensional ODE field with a
+linear head uses 85 parameters and gives \(91.1\%\) test accuracy. Four
+separate residual blocks with the same type of readout use 331 parameters
+and reach \(99.0\%\) (Figure \ref{fig:rings}). Both fits use Adam and
+different training budgets. The ODE-Net trains through fixed-step RK4.
+A separate adaptive Tsit5 probe takes 3 attempts near the start of
+training and 23 at the end. Fewer weights can therefore coexist with
+higher integration cost as the field changes. The benchmark gives one
+comparison on this split. It also leaves all intermediate states
+unexamined by the classification metric.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.94\linewidth]{assets/figures/01_classification.png}
+\caption{Learned decision regions on concentric rings. The ODE-Net fits the training labels with fewer weights and makes more errors on held-out points in this split.}
+\label{fig:rings}
+\end{figure}
+
+\FloatBarrier
+\subsection{Lab 2 benchmark: learning from noisy pendulum observations}
+
+For the pendulum the trajectory itself is the prediction. Let
+\(x=(\vartheta,\omega)\) and set the input torque to zero:
+\[
+  \dot\vartheta=\omega,\qquad
+  \dot\omega=-(g/\ell)\sin\vartheta-c\omega,\qquad
+  (g/\ell,c)=(9.81,0.1).
+\]
+We sample RK4 reference trajectories at \(\Delta t=0.05\,\mathrm{s}\) and
+add independent Gaussian noise of standard deviation \(\sigma=0.02\) to
+each observed coordinate. Validation starts from clean states, including
+large swings from a wider range of initial conditions.
+
+The Lab 2 baseline fits \((y_{k+1}-y_k)/\Delta t\) and predicts using the
+Euler update \(x_{k+1}=x_k+\Delta t\,N_\theta(x_k)\). The difference of
+sensor errors is multiplied by \(1/\Delta t=20\). Its standard deviation
+per coordinate becomes \(\sqrt{2}\sigma/\Delta t\). The vanilla Neural ODE
+uses the same MLP architecture as a vector field. We integrate it with
+Tsit5 from the first observed state of each overlapping window and fit the
+observations over 16 steps. This avoids forming velocity targets by
+subtraction. Because the solver and the training loss change together,
+their individual effects are unresolved by this comparison.
+
+Continuous integration alone leaves the sign of the energy derivative
+unconstrained. Following the dissipative port-Hamiltonian construction of
+\citet{zhong2020}, we use a periodic potential and a positive damping
+coefficient. On \(\mathbb S^1\times\mathbb R\), define
+\[
+ H_\theta(\vartheta,\omega)
+  =\tfrac12\omega^2+V_\theta(\sin\vartheta,1-\cos\vartheta),\qquad
+ J=\begin{pmatrix}0&1\\-1&0\end{pmatrix},\qquad
+ R_\theta=\operatorname{diag}(0,r_\theta),\quad r_\theta>0.
+\]
+We let \(r_\theta\) be the softplus of a scalar parameter. A \(C^2\)
+Hamiltonian with a \(C^1\) matrix field gives a \(C^1\) state vector field.
+The tanh potential and softplus parameterization keep the derivatives
+continuous where a ReLU potential would introduce a kink
+(Appendices \ref{app:regularity} and \ref{app:ph}). The features make
+the potential periodic, and the skew symmetry of \(J\) gives the energy
+balance for \(\dot x=(J-R_\theta)\nabla H_\theta\):
+\[
+ \dot H_\theta=\nabla H_\theta^\top(J-R_\theta)\nabla H_\theta
+             =-r_\theta\omega^2\le0 .
+\]
+This passivity guarantee concerns the learned energy in continuous time.
+To compare all three predictors we evaluate the same reference mechanical
+energy \(E(x)=\tfrac12\omega^2+(g/\ell)(1-\cos\vartheta)\) on sampled states.
+
+The potential combines a linear term with a small MLP correction. We
+warm start on the one-step loss, then fit multiple shooting windows with
+clipped gradients and a penalty on the potential MLP weights. Each
+window starts at its first observed state. In Lab 3's constrained
+multiple shooting the segment starts are decision variables linked by
+continuity constraints. Here the observed starts anchor the fit. From the
+68-parameter model, the linear coefficient of \(1-\cos\vartheta\) is
+\(9.804\), and the learned damping is \(0.1005\).
+
+\begin{table}[tbp]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}Yrrr@{}}
+\toprule
+ & \textbf{Lab 2 Euler NN} & \textbf{Vanilla Neural ODE} & \textbf{Dissipative pH-ODE}\\
+\midrule
+Parameters & 2,594 & 2,594 & 68\\
+In-region RMSE, 5 s & 0.11926 & 0.04351 & 0.00516\\
+In-region RMSE, 10 s & 0.22844 & 0.07431 & 0.00670\\
+In-region RMSE, 20 s & 0.28018 & 0.08709 & 0.00765\\
+Large-swing RMSE, 5 s & 0.63251 & 0.60636 & 0.00796\\
+Positive energy increments, 20 s (J) & 0.26342 & 0.67218 & 0.000250\\
+\bottomrule
+\end{tabularx}
+\caption{State RMSE across clean-reference rollouts and mean cumulative positive increments of the reference mechanical energy. All models start from the same clean states and predict without resets.}
+\label{tab:pendulum}
+\end{table}
+
+At five seconds the vanilla ODE reduces in-region RMSE by \(2.74\times\)
+relative to Euler, yet both MLPs incur much larger errors on the wide initial
+condition range (Table \ref{tab:pendulum}). On the 20 s rollouts we sum
+\(\max(E(x_{k+1})-E(x_k),0)\) and average the sums over trajectories.
+The vanilla field accumulates \(0.672\) J of positive increments in this
+measure, even though its net energy may decrease. The dissipative model
+reduces the measure by \(2\,693\times\) and the large-swing RMSE by
+\(76.2\times\) relative to the vanilla ODE. Figures \ref{fig:rollouts}
+and \ref{fig:energy} show the two effects on sampled trajectories.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.90\linewidth]{assets/figures/02_rollouts.png}
+\caption{One trajectory per test regime. The first three panels extend the in-region forecast horizon. The bottom-right panel starts from a large swing and makes the difference between the learned fields visible.}
+\label{fig:rollouts}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.64\linewidth]{assets/figures/02_energy.png}
+\caption{Cumulative positive increments of the reference mechanical energy, averaged over 20 s rollouts. The statistic records each increase independently of subsequent dissipation.}
+\label{fig:energy}
+\end{figure}
+
+\FloatBarrier
+\subsection{Post-presentation follow-up: training by collocation}
+\label{sec:collocation}
+
+At the December 9 defense, Prof. Hossein Matin asked whether a
+dynamics residual and a data or initial-state anchor could replace the
+rollout loss. We retain the 16 noisy training trajectories and the same
+68-parameter dissipative field. Following the residual approach of
+\citet{raissi2019pinn}, we give each trajectory a smooth surrogate
+\(\hat x_{\phi,i}(t)\). Its learned coefficients combine a constant,
+a linear term and fixed tanh features of time. We initialize those
+coefficients by ridge least squares on the observations, then jointly
+optimize the coefficients and the field using L-BFGS:
+\[
+ \mathcal L(\phi,\theta)=\mathcal L_{\mathrm{data/IC}}(\phi)
+ +\frac{\lambda_{\mathrm{res}}}{NM}
+  \sum_{i=1}^{N}\sum_{m=1}^{M}
+  \bigl\|\partial_t\hat x_{\phi,i}(t_m)-f_\theta(\hat x_{\phi,i}(t_m))\bigr\|^2
+ +\lambda_{\mathrm{reg}}\|W_{\mathrm{mlp}}\|_2^2 .
+\]
+The first term is state MSE at the noisy observations, including the first
+sample. Here \(N=16\), \(M=81\) on a uniform grid in \([0,2]\) s,
+\(\lambda_{\mathrm{res}}=0.1\), and \(\lambda_{\mathrm{reg}}=10^{-3}\).
+JAX differentiates the time features analytically. Neither the warm start
+nor the joint optimization calls an ODE solver. We discard the surrogates
+after training and evaluate the fitted field with Tsit5 on the same four
+regimes from Table \ref{tab:pendulum}.
+
+The shooting loss couples each prediction to the initial state through
+one numerical flow over the whole window. The collocation loss instead
+couples observations through a smooth surrogate and penalizes its
+derivative mismatch at finitely many times. A small residual on that
+grid does not ensure the same long-horizon rollout error, particularly
+when evaluation visits states beyond the training region. The wall
+times include initialization, compilation and optimization for the
+collocation run and refer to the specific implementations and budgets.
+
+\begin{table}[tbp]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}Yrr@{}}
+\toprule
+ & \textbf{Shooting pH-ODE} & \textbf{Collocation pH-ODE}\\
+\midrule
+In-region RMSE, 5 s & 0.00516 & 0.00190\\
+In-region RMSE, 10 s & 0.00670 & 0.00310\\
+In-region RMSE, 20 s & 0.00765 & 0.00441\\
+Large-swing RMSE, 5 s & 0.00796 & 0.00258\\
+Positive energy increments, 20 s (J) & \(2.50 \times 10^{-4}\) & \(6.95 \times 10^{-8}\)\\
+Training wall time (s) & 15.43 & 3.87\\
+Recovered \(g/\ell\) & 9.804 & 9.814\\
+Recovered \(c\) & 0.1005 & 0.0999\\
+\bottomrule
+\end{tabularx}
+\caption{Same 68-parameter architecture and evaluation trajectories, with different training losses. The energy statistic uses the reference mechanical energy; wall times are from one run.}
+\label{tab:collocation}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth]{assets/figures/02_pinn_vs_shooting.png}
+\caption{Measured training time, rollout error and positive energy increments for the four training procedures. Each panel uses a logarithmic horizontal scale.}
+\label{fig:collocation}
+\end{figure}
+
+In this run, collocation was 3.99 times as fast as shooting and had
+lower RMSE in all four regimes (Table \ref{tab:collocation} and
+Figure \ref{fig:collocation}). The simpler one-step Euler fit still ran faster.
+L-BFGS reached its 900-iteration cap, so the reported model is the
+final iterate under that budget. The two pH fits guarantee dissipation of
+their own learned energies. Their different measured positive increments
+concern the common reference energy. These comparisons come from a single
+training split and optimizer setting.
+
+\FloatBarrier
+\subsection{Scope and outlook}
+
+Both pendulum fits use the known state geometry and energy balance.
+The pH-ODE can spend its capacity on learning a potential and a damping
+coefficient. Its measured gains apply to this benchmark under that physical
+prior. A general classification problem gives us no comparable energy law.
+
+The ring experiment brings back two architectural choices. In a single
+vanilla ODE block the state dimension \(d\) is fixed, and the parameter
+vector \(\theta\) is shared across depth. ResNets and RegNets can change
+width between stages and assign distinct weights to their blocks. A
+continuous alternative for weight sharing is a coupled evolution
+\[
+ \dot z=f(z,t,\theta(t)),\qquad
+ \dot\theta(t)=g(\theta(t),t,\phi),
+\]
+as in ANODEV2 \citep{zhang2019}. Galerkin Neural ODEs instead learn a
+truncated basis expansion for the depth-dependent weights
+\citep{massaroli2020}. Both approaches let the field change with depth.
+Changing the dimension of the state calls for a separate choice, such as
+augmenting the input state before integration.

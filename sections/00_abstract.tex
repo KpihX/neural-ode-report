@@ -1,0 +1,14 @@
+\section*{Abstract}
+\phantomsection
+\addcontentsline{toc}{section}{Abstract}
+
+We study the Neural ODE framework of Chen et al. \cite{chen2018neural}, in
+which a learned vector field replaces a stack of residual blocks. We connect
+the continuous adjoint to the Pontryagin costate and verify the resulting
+gradient against automatic differentiation and finite differences. On noisy
+pendulum trajectories, a dissipative port-Hamiltonian model improves
+large-swing prediction and guarantees that its learned energy cannot increase
+in continuous time. In a post-defense follow-up, we train the same field by
+collocation without ODE solves during training. In this experiment,
+collocation reduces training time and rollout error relative to shooting.
+\textit{[TODO: add 1 sentence each for Part II (Hamed) and Part III (Hamza)]}

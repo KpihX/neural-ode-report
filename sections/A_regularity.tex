@@ -1,0 +1,54 @@
+\section{Existence, uniqueness, and regularity conditions}
+\label{app:regularity}
+
+\paragraph{Local existence and uniqueness.}
+Fix an initial state \(z_0\) at \(t_0\). On a compact cylinder around
+\((t_0,z_0)\), take \(\|f\|\le M\) by continuity and a uniform local
+Lipschitz constant \(K\) in \(z\). Choose the interval length \(h\) so
+\(hM\) is at most the ball radius and \(hK<1\). On continuous paths
+in the closed ball with the sup norm, define
+\[
+  (\mathcal T z)(t)=z_0+\int_{t_0}^t f(s,z(s))\,ds .
+\]
+The bound \(hM\) keeps the image in the ball, and
+\(\|\mathcal Tz-\mathcal T w\|_\infty\le hK\|z-w\|_\infty\).
+Banach's fixed-point theorem gives a unique fixed point, which solves the
+ODE by differentiation. Reapplying the argument extends a solution while
+its graph stays in a compact subset of the domain.
+
+On the full state space a bound \(\|f(t,z)\|\le A+B\|z\|\) with finite
+constants on the target time interval gives a finite state bound by
+Grönwall's inequality. This permits continuation across the interval.
+For \(\dot x=x^2\), \(x(0)=1\), the field is smooth but the solution
+\(x(t)=(1-t)^{-1}\) escapes at \(t=1\). Local uniqueness still holds on
+its interval of existence.
+
+\paragraph{Differentiating a flow.}
+Continuous \(f_z\) and \(f_\theta\), jointly continuous with respect to the
+arguments including time, justify the linear variational equation by
+differentiating the integral equation about a trajectory that persists for
+nearby parameters. A \(C^1\) terminal loss supplies its boundary gradient.
+These are sufficient classical hypotheses for Algorithm 1. Numerically
+stable backward reconstruction is a separate issue.
+
+\paragraph{Constructing a smooth Hamiltonian field.}
+Taking \(H_\theta\in C^2\) and \(J-R_\theta\in C^1\) gives a \(C^1\)
+right-hand side in the state. Smooth dependence on the weights also
+supports the adjoint. The notebook's trigonometric features, tanh and
+softplus are smooth. ReLU in the potential can make its gradient jump
+at activation boundaries. For every fixed finite weight vector the
+periodic potential gradient is bounded and damping is linear in
+\(\omega\), giving the growth bound above on a lifted angle coordinate.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}p{0.25\linewidth}Y@{}}
+\toprule
+\textbf{Method} & \textbf{Sufficient hypotheses used here}\\
+\midrule
+Forward IVP & Joint continuity and local Lipschitz continuity in the state, uniform on compact time intervals. A linear growth bound suffices for continuation on the full state space.\\
+Classical adjoint & Continuous first derivatives of \(f\) in state and weights, a persistent forward flow near the fitted parameter, and a \(C^1\) terminal loss.\\
+Dissipative pH-ODE & \(C^2\) Hamiltonian and \(C^1\) matrix field for a \(C^1\) right-hand side. Skew \(J\) and \(R_\theta\succeq 0\) for the energy inequality.\\
+\bottomrule
+\end{tabularx}
+\end{center}

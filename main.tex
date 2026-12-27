@@ -1,0 +1,75 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[a4paper,fancysections,titlepage]{polytechnique}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+\usepackage[scaled]{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{microtype}
+\usepackage{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs,tabularx,array}
+\usepackage{amsmath,amssymb}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{placeins}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[hidelinks]{hyperref}
+
+\geometry{margin=2.15cm}
+\setlength{\parskip}{0.28em}
+\setlength{\parindent}{0pt}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\floatsep}{9pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\renewcommand{\arraystretch}{1.15}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\setcounter{tocdepth}{2}
+
+\title{Neural Ordinary Differential Equations}
+\subtitle{Final project on Chen et al. (NeurIPS 2018)\\[0.6em]
+CSC\_51076\_EP: Optimization and Responsible AI\\
+École polytechnique}
+\author{Ivann Harold KAMDEM POUOKAM, Hamed Sare, Hamza Guelzim}
+\date{December 2026}
+
+\begin{document}
+\hypersetup{pageanchor=false}
+\pagenumbering{gobble}
+\maketitle
+\clearpage
+\pagestyle{plain}
+\pagenumbering{arabic}
+\hypersetup{pageanchor=true}
+
+\input{sections/00_abstract}
+\input{sections/00_contributions}
+\clearpage
+\tableofcontents
+\clearpage
+\input{sections/01_introduction}
+\clearpage
+\suppressfloats[t]
+\input{sections/02_part1_ode_net}
+\clearpage
+\input{sections/03_part2_cnf}
+\clearpage
+\input{sections/04_part3_latent_ode}
+\clearpage
+\input{sections/05_conclusion}
+\clearpage
+\phantomsection
+\addcontentsline{toc}{section}{References}
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\appendix
+\clearpage
+\input{sections/A_regularity}
+\clearpage
+\input{sections/B_adjoint_proof}
+\clearpage
+\input{sections/C_ph_ode_construction}
+
+\end{document}

@@ -1,0 +1,64 @@
+\section{Constructing the dissipative pH-ODE}
+\label{app:ph}
+
+\paragraph{Start from the energy balance.}
+The unconstrained MLP accumulates \(0.672\,\mathrm{J}\) of positive
+reference-energy increments in the 20 s benchmark. The physical unforced
+pendulum, in the unit-inertia normalization used here, has
+\[
+ H(\vartheta,\omega)=\tfrac12\omega^2+(g/\ell)(1-\cos\vartheta).
+\]
+To make the energy gradient drive the dynamics, write
+\(\dot x=M\nabla H(x)\). Every real square \(M\) decomposes uniquely
+as
+\[
+ M=J-R,\qquad J=\tfrac12(M-M^\top),\qquad R=-\tfrac12(M+M^\top).
+\]
+Taking the difference with the transpose isolates \(J\), and taking the
+sum isolates \(-R\), proving uniqueness. Thus \(J^\top=-J\) and
+\(R^\top=R\).
+
+\paragraph{Separate exchange from dissipation.}
+The chain rule gives
+\(\dot H=\nabla H^\top(J-R)\nabla H\). For any real \(v\), the
+skew term is a scalar with
+\[
+ v^\top Jv=(v^\top Jv)^\top=v^\top J^\top v=-v^\top Jv ,
+\]
+so it is zero. Consequently the skew part can exchange kinetic and
+potential energy while preserving their sum. The remaining rate is
+\(-\nabla H^\top R\nabla H\). It is nonpositive for \emph{every}
+gradient vector exactly when \(R\succeq 0\). Along a particular flow,
+positive semidefiniteness suffices because the gradients may span only
+a subset of all vectors.
+
+\paragraph{Match both pendulum equations.}
+Let \(q=\partial_\vartheta H=(g/\ell)\sin\vartheta\). Write
+\[
+ J=\begin{pmatrix}0&j\\-j&0\end{pmatrix},\qquad
+ R=\begin{pmatrix}r_{11}&r_{12}\\r_{12}&r_{22}\end{pmatrix}.
+\]
+Multiplying by \((q,\omega)^\top\) shows where each coefficient enters:
+\[
+ \dot\vartheta=-r_{11}q+(j-r_{12})\omega,\qquad
+ \dot\omega=(-j-r_{12})q-r_{22}\omega .
+\]
+Matching \(\dot\vartheta=\omega\) and \(\dot\omega=-q-c\omega\)
+for independently varying \(q,\omega\) gives
+\(r_{11}=0\), \(j-r_{12}=1\), \(j+r_{12}=1\) and \(r_{22}=c\).
+Thus \(r_{12}=r_{21}=0\), \(J_{12}=1\), \(J_{21}=-1\), and the
+diagonal of \(J\) is zero by skew symmetry. The zero first row of \(R\)
+leaves the exact kinematics intact. All dissipation acts on velocity.
+
+\paragraph{Learn the unknown coefficients and the potential.}
+Keep \(J\) fixed and replace \(c\) by \(r_\theta=\operatorname{softplus}(\rho)>0\)
+for strictly positive viscous damping. We preserve
+\(\partial_\omega H_\theta=\omega\), so
+\(\dot H_\theta=-r_\theta\omega^2\).
+Use \(s=(\sin\vartheta,1-\cos\vartheta)\) as the potential input.
+These features identify angles modulo \(2\pi\), so the field is
+well defined on \(\mathbb S^1\times\mathbb R\). In
+\(V_{\mathrm{lin}}(s)+0.05 V_{\mathrm{mlp}}(s)\), the linear term
+already contains the physical cosine potential, and the scaled tanh MLP
+provides a flexible correction. The scale sets the relative contribution
+at comparable weights and does not by itself bound that correction.
