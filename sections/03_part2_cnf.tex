@@ -1,3 +1,346 @@
 \section{Part II: Continuous Normalizing Flows}
+\label{sec:part2}
 
-\textit{TODO (Hamed Sare).} Add the instantaneous change-of-variables derivation and the density and regularization experiments.
+\subsection{From a determinant to a trace}
+
+A normalizing flow models a density by pushing a simple base density
+\(p_0=\mathcal N(0,I)\) through an invertible map \(g\). If \(x=g(z_0)\),
+conservation of probability mass gives the change of variables
+\[
+  \log p(x)=\log p_0(z_0)-\log\bigl|\det \partial g/\partial z_0\bigr| .
+\]
+The determinant measures how \(g\) stretches volume. For a dense
+\(D\times D\) Jacobian it costs \(O(D^3)\), and a stack of layers adds one
+such term per layer. Practical flows therefore restrict the layers. The
+planar flow of \citet{rezende2015} uses
+\(g_k(z)=z+u_k\tanh(w_k^\top z+b_k)\). Its Jacobian is the identity plus a
+rank-one matrix, so the matrix determinant lemma gives
+\(\det\partial g_k/\partial z=1+h'(w_k^\top z+b_k)\,w_k^\top u_k\) in \(O(D)\).
+Invertibility requires \(w_k^\top u_k\ge-1\), which we enforce with the
+reparametrized \(\hat u_k\) of the original paper. The price is
+expressiveness: each layer has one hidden unit and moves points along one
+direction, so a planar flow must be deep and narrow.
+
+Section 4 of \citet{chen2018neural} lets the layers become a flow
+\(\dot z=f(z(t),t)\) on \([0,1]\), with base samples at \(t=0\) and data at
+\(t=1\). Their Theorem 1 states that if \(f\) is uniformly Lipschitz in
+\(z\) and continuous in \(t\), the log-density along a trajectory satisfies
+\[
+  \frac{\partial \log p(z(t))}{\partial t}
+  =-\operatorname{tr}\Bigl(\frac{\partial f}{\partial z(t)}\Bigr).
+\]
+The reason is Jacobi's formula. Over a step of length \(\varepsilon\) the
+flow map has Jacobian \(I+\varepsilon\,\partial f/\partial z+o(\varepsilon)\),
+and \(\log\det(I+\varepsilon A)=\varepsilon\operatorname{tr}A+O(\varepsilon^2)\).
+Summing the discrete change of variables over infinitesimal steps turns the
+sum of log-determinants into the integral of a trace. The divergence of
+\(f\) is the local rate at which volume grows, so the density falls where the
+field spreads particles apart and rises where it brings them together.
+
+Two consequences matter for modelling. First, the cost of the trace is linear
+in the number of hidden units, because the trace is linear in \(f\): for a sum
+of rank-one units the traces add. Second, \(f\) itself need not be invertible.
+Picard-Lindelöf gives unique solutions, so trajectories cannot cross and the
+time-one map is a bijection whose inverse is the same ODE integrated backwards
+(Appendix \ref{app:regularity}). No architectural constraint such as
+\(\hat u_k\) is needed.
+
+In practice we integrate the augmented state \((z,\ell)\) with
+\(\dot\ell=-\operatorname{tr}(\partial f/\partial z)\). To evaluate a data
+point we start from \((x,0)\) at \(t=1\) and integrate backwards to \(t=0\),
+which gives \(z(0)\) and
+\(\log q(x)=\log p_0(z(0))-\int_0^1\operatorname{tr}(\partial f/\partial z)\,dt\).
+To sample we draw \(z(0)\sim p_0\) and integrate forwards with the same
+network. The Eulerian alternative would evolve the whole density through the
+continuity equation \(\partial_t p+\nabla\cdot(pf)=0\). Along a trajectory
+this equation reduces to Theorem 1, but solving it on a grid needs a number of
+cells exponential in \(D\), the same curse of dimensionality as dynamic
+programming. Following particles needs one ODE per evaluated point.
+
+\subsection{Numerical checks of Theorem 1}
+
+Before any learning we test the augmented ODE where the answer is known. All
+computations use 64-bit JAX and Diffrax with Dopri5. For the linear flow
+\(\dot z=Az\) with \(\operatorname{tr}A=0.4\), the density at \(T=2\) is a
+Gaussian in closed form. On 2000 samples at tolerance \(10^{-10}\), the
+log-density from the solver matches it to \(8.9\times10^{-16}\). For a
+nonlinear, time-dependent field that is not invertible as a function of \(z\),
+the density at \(T\) still integrates to \(1.000000\) on a
+\(241\times241\) grid over \([-7,7]^2\). The residual
+\(|\log\det(I+\varepsilon A)-\varepsilon\operatorname{tr}A|\) decreases with a
+fitted slope of \(2.001\) in \(\varepsilon\), the second order that makes the
+trace the first-order term.
+
+The exact trace needs one Jacobian-vector product per dimension. FFJORD
+\citep{grathwohl2019ffjord} replaces it by the Hutchinson estimator
+\citep{hutchinson1989}
+\(\operatorname{tr}J=\mathbb E[\varepsilon^\top J\varepsilon]\) with
+\(\mathbb E[\varepsilon\varepsilon^\top]=I\), which costs one
+vector-Jacobian product. With \(S=(J+J^\top)/2\), the variance is
+\(2\|S\|_F^2\) for Gaussian probes and
+\(2(\|S\|_F^2-\sum_i J_{ii}^2)\) for Rademacher probes. On a random MLP field
+in dimension 128, the measured variances are \(58.9\) and \(58.0\) against
+predicted values of \(58.8\) and \(57.9\). In our two-dimensional experiments
+the exact trace is cheap, so we keep it exact. Table \ref{tab:cnf-checks}
+collects these checks with those of the trained models.
+
+\begin{table}[tbp]
+\centering
+\caption{Implementation checks for Part II. Each piece is compared with an independent reference.}
+\label{tab:cnf-checks}
+\begin{tabularx}{\linewidth}{@{}Yr@{}}
+\toprule
+Check & Result\\
+\midrule
+Theorem 1 on \(\dot z=Az\): max log-density error against the closed form & \(8.9\times10^{-16}\)\\
+Nonlinear flow: integral of the transported density on a grid & \(1.000000\)\\
+Slope of \(|\log\det(I+\varepsilon A)-\varepsilon\operatorname{tr}A|\) in \(\varepsilon\) & \(2.001\)\\
+Hutchinson variance, \(D=128\), Gaussian and Rademacher (theory) & \(58.9\) (\(58.8\)), \(58.0\) (\(57.9\))\\
+Closed-form planar trace against the autodiff trace & \(4.4\times10^{-16}\)\\
+Mass of the learned densities, CNF and planar flow & \(1.0000\), \(0.9980\)\\
+Costate of \(\ell\) on the trained CNF: \(\max_t|a_\ell(t)-1|\) & \(0\)\\
+Adjoint gradient against backpropagation through the solver (relative) & \(1.3\times10^{-9}\)\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\FloatBarrier
+\subsection{A planar CNF on two moons}
+
+We reproduce the maximum-likelihood experiment of Section 4.1 of
+\citet{chen2018neural} on two moons, standardized to zero mean and unit
+variance. The baseline is a planar flow with \(K=64\) layers, built in the
+data to noise direction so that its density is exact. The continuous model
+puts \(M=64\) planar units in parallel inside one ODE,
+\[
+  f(z,t)=\sum_{n=1}^{M}\sigma_n(t)\,u_n\tanh(w_n^\top z+b_n),
+  \qquad
+  \operatorname{tr}\frac{\partial f}{\partial z}
+  =\sum_{n=1}^{M}\sigma_n(t)\bigl(1-\tanh^2(w_n^\top z+b_n)\bigr)u_n^\top w_n ,
+\]
+where the gates \(\sigma_n(t)\) come from a small network of time. The gates
+make the field non-autonomous, so units can act at different times like
+different layers. The trace is exact and costs \(O(MD)\). It agrees with the
+trace of the autodiff Jacobian to \(4.4\times10^{-16}\).
+
+Both models are trained with the same protocol: Adam with learning rate
+\(10^{-2}\), 2000 steps on fresh batches of 512 points and seed 0. The test
+negative log-likelihood (NLL) is measured in nats on 5000 held-out points. The
+CNF is integrated with Dopri5 at relative and absolute tolerance \(10^{-5}\)
+and differentiated with Diffrax's \texttt{BacksolveAdjoint}, which implements
+Algorithm 1. At this equal planar budget the CNF reaches a test NLL of
+\(1.186\) against \(1.423\) for the planar flow. The planar flow captures the
+rough shape but blurs the inner tips and leaves a fold artifact, while the CNF
+separates the two moons (Figure \ref{fig:cnf-densities}). Both learned
+densities integrate to one on \([-5,5]^2\).
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth]{assets/figures/03b_densities.png}
+\caption{Two moons. Training data, and the densities learned by a 64-layer planar flow and by a planar CNF with 64 units in one ODE. Test NLL \(1.423\) and \(1.186\) nats.}
+\label{fig:cnf-densities}
+\end{figure}
+
+The comparison holds the number of planar units fixed, not the total size.
+Each model has \(320\) planar parameters, and the gate network adds \(1120\)
+parameters to the CNF, for \(1440\) in total. The CNF also trains about thirty
+times more slowly, \(101\) seconds against \(3.5\) seconds, because every
+step solves a forward and a backward ODE. Because the flow is reversible, the
+same network also samples. Figure \ref{fig:cnf-transport} integrates Gaussian
+samples forwards: they split into two groups, then each group bends into a
+moon, as in Figure 5 of the paper.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth]{assets/figures/03b_transport.png}
+\caption{Samples of the trained CNF, integrated forwards from the Gaussian at \(t=0\) to the data at \(t=1\). Colors follow the initial horizontal position.}
+\label{fig:cnf-transport}
+\end{figure}
+
+\FloatBarrier
+\subsection{Width versus depth}
+
+A single size could favour either model by chance, so we train both at planar
+budgets of \(2\), \(8\), \(32\) and \(64\) with the same protocol (Table
+\ref{tab:width-depth}, Figure \ref{fig:width-depth}). The planar flow improves
+up to 32 layers and degrades at 64, a sign that deep stacks of one-unit layers
+are hard to optimize. The CNF spends the budget in width inside one ODE and
+reaches a lower test NLL at every budget. The largest gap is at budget 8,
+\(1.271\) against \(1.574\). This supports the argument of the paper that
+width is easier to train than depth. The experiment uses one seed, so gaps of a
+few hundredths of a nat are within noise. The training time of the CNF grows
+with the budget because the learned dynamics need more solver work.
+
+\begin{table}[tbp]
+\centering
+\caption{Test NLL (nats) and training time (s) at equal planar budget: \(K\) one-unit layers for the planar flow, \(M\) units in one ODE for the CNF. One seed.}
+\label{tab:width-depth}
+\begin{tabularx}{\linewidth}{@{}Yrrrr@{}}
+\toprule
+Budget & Planar flow NLL & CNF NLL & Planar flow time & CNF time\\
+\midrule
+2 & \(2.459\) & \(2.430\) & \(0.9\) & \(6.3\)\\
+8 & \(1.574\) & \(1.271\) & \(1.2\) & \(27.2\)\\
+32 & \(1.237\) & \(1.196\) & \(2.1\) & \(39.7\)\\
+64 & \(1.423\) & \(1.186\) & \(3.5\) & \(100.8\)\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth]{assets/figures/03c_width_vs_depth.png}
+\caption{Width versus depth. Left: test NLL at each planar budget. Right: learned densities of the planar flow (top) and of the CNF (bottom).}
+\label{fig:width-depth}
+\end{figure}
+
+\FloatBarrier
+\subsection{Training a CNF as an optimal control problem}
+
+For one data point, the computation of the loss is an ODE in the reversed
+time direction. The state is \(s=(z,\ell)\), the dynamics are
+\(F=(f,-\operatorname{tr}\,\partial f/\partial z)\) integrated from \(t=1\) to
+\(t=0\), and the parameters \(\theta\) of \(f\) play the role of the control.
+The loss is a terminal cost,
+\[
+  \Phi(s(0))=\tfrac12\|z(0)\|^2+\ell(0)+\log 2\pi=-\log q(x),
+\]
+so training looks for the field that transports the Gaussian onto the data at
+minimal terminal cost. With the Hamiltonian \(H=a^\top F\) of Part I, the
+costate \(a(t)=\partial\Phi/\partial s(t)\) satisfies
+\(\dot a=-\partial H/\partial s\). Two facts follow that the paper does not
+write down. Since \(F\) does not depend on \(\ell\), the costate of \(\ell\)
+is constant and equal to its terminal value, \(a_\ell\equiv1\). The costate of
+\(z\) gains a term from the trace:
+\[
+  \dot a_z=-\Bigl(\frac{\partial f}{\partial z}\Bigr)^{\!\top}a_z
+           +\nabla_z\operatorname{tr}\Bigl(\frac{\partial f}{\partial z}\Bigr),
+\]
+which involves second derivatives of \(f\). The parameters are a static
+vector rather than a time-varying control, so these equations do not give a
+pointwise minimization condition. They give the gradient
+\(\nabla_\theta\Phi=\int\partial H/\partial\theta\,dt\) that Adam uses, as in
+Part I.
+
+We check both facts on the trained CNF. Backpropagating through a 60-step RK4
+discretization gives \(a(t)\) at every step for a batch of 64 points. The
+costate of \(\ell\) equals one exactly at every step and sample
+(Figure \ref{fig:costate}). The norm of \(a_z\) is \(11.8\) at the data end and
+\(1.2\) at the noise end, so the loss is most sensitive to the state where the
+learned density is sharp. At tolerance \(10^{-10}\), the gradient from
+\texttt{BacksolveAdjoint} agrees with backpropagation through the solver's own
+operations to a relative error of \(1.3\times10^{-9}\).
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.62\linewidth]{assets/figures/03c_costate.png}
+\caption{Costate on the trained CNF, mean over 64 data points. The costate of \(\ell\) stays at one, as the Pontryagin equations predict from \(\partial F/\partial\ell=0\).}
+\label{fig:costate}
+\end{figure}
+
+\FloatBarrier
+\subsection{What continuity costs}
+
+The adaptive solver chooses its own number of steps, and each Dopri5 step
+evaluates \(f\) six times. During training the number of steps of the backward
+solve grows from 3 to 16 as the learned dynamics bend the Gaussian into two
+moons, as in Figure 3d of the paper. The depth of the continuous model is thus
+set by the solver and by the difficulty of the field, not by the architecture.
+
+The same mechanism gives a precision knob at test time
+(Figure \ref{fig:tolerance}). Against a reference at tolerance \(10^{-10}\),
+loosening the tolerance from \(10^{-8}\) to \(10^{-3}\) cuts the steps from 53 to
+5 and changes the test NLL by \(2.3\times10^{-3}\) nats. The trace is also
+much cheaper than a log-determinant. When a width-\(M\) planar update is
+written as an \(M\times M\) determinant per point, its log-determinant at
+\(M=256\) takes \(180\) ms against \(0.14\) ms for the CNF trace on a batch of
+256 points, a ratio of about 1250.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.62\linewidth]{assets/figures/03c_tolerance.png}
+\caption{Test NLL error and solver steps of the trained CNF as a function of the tolerance, against a reference at \(10^{-10}\).}
+\label{fig:tolerance}
+\end{figure}
+
+Two limits remain. The exact trace is cheap only because the units are rank
+one. A free-form network needs \(D\) Jacobian-vector products for its trace,
+or the Hutchinson estimator with its variance. The second limit is the solver
+cost itself, which makes the CNF much slower to train than the planar flow.
+The next subsection addresses it.
+
+\FloatBarrier
+\subsection{Kinetic regularization as a Bolza problem}
+
+Many fields carry the Gaussian onto the data, and the likelihood does not
+choose among them. Following \citet{finlay2020}, we add a running cost that
+penalizes the kinetic energy of the particles:
+\[
+  \min_\theta\;\mathbb E_x\Bigl[-\log q_\theta(x)
+   +\lambda\int_0^1\|f_\theta(z(t),t)\|^2\,dt\Bigr].
+\]
+Training was a problem with a terminal cost only. The running cost makes it a
+Bolza problem. The standard reduction to a terminal cost augments
+the state with \(k\), where \(\dot k=\|f\|^2\), integrated in the same solve.
+Its costate is constant for the same reason as \(a_\ell\), and the costate of
+\(z\) gains one term proportional to \(\lambda(\partial f/\partial z)^\top f\).
+The penalty, averaged over particles, is the integrand of the
+Benamou-Brenier formulation of optimal transport \citep{benamou2000}. Its
+minimizers move each particle along a straight line at constant speed, which
+an adaptive solver integrates in few steps.
+
+We train the same CNF with \(M=64\) and the protocol above for
+\(\lambda\in\{0,0.01,0.05,0.2\}\). We report the test NLL without the
+penalty and measure straightness as the median ratio of path length to
+straight-line displacement over 2000 samples (Table \ref{tab:kinetic},
+Figure \ref{fig:kinetic}). At \(\lambda=0.05\) the solver ends training with 11
+steps instead of 16, the kinetic energy drops from \(3.41\) to \(1.19\), and the
+test NLL is unchanged, \(1.183\) against \(1.186\). At \(\lambda=0.2\) the paths
+are almost straight and the solver needs 8 steps, but the NLL rises to
+\(1.216\). The weight \(\lambda\) is thus a knob between likelihood and
+integration cost. The gain in wall-clock time is smaller than the gain in
+steps, \(6\%\) at \(\lambda=0.05\) and \(21\%\) at \(\lambda=0.2\), because the
+early iterations are cheap for every \(\lambda\).
+
+\begin{table}[tbp]
+\centering
+\caption{Kinetic regularization of the CNF (\(M=64\), one seed). Test NLL in nats without the penalty, kinetic energy \(\int_0^1\|f\|^2dt\), solver steps at the end of training, median path length over displacement, and training time in seconds.}
+\label{tab:kinetic}
+\begin{tabularx}{\linewidth}{@{}Yrrrrr@{}}
+\toprule
+\(\lambda\) & Test NLL & Kinetic energy & Solver steps & Straightness & Time\\
+\midrule
+0 & \(1.186\) & \(3.41\) & 16 & \(1.27\) & 101\\
+0.01 & \(1.188\) & \(2.20\) & 14 & \(1.24\) & 105\\
+0.05 & \(1.183\) & \(1.19\) & 11 & \(1.16\) & 95\\
+0.2 & \(1.216\) & \(0.58\) & 8 & \(1.04\) & 80\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth]{assets/figures/03d_kinetic_sweep.png}
+\caption{Kinetic regularization. Solver steps and test NLL during training, and training time, for each \(\lambda\).}
+\label{fig:kinetic}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.62\linewidth]{assets/figures/03d_paths_and_densities.png}
+\caption{Sample paths and learned densities without penalty and with \(\lambda=0.05\). The regularized paths are straighter for the same likelihood.}
+\label{fig:kinetic-paths}
+\end{figure}
+
+\FloatBarrier
+\subsection{Scope and outlook}
+
+The flow of an ODE is a homeomorphism, so a CNF cannot split the connected
+support of a Gaussian into two disjoint moons. It can only make the density
+very small between them, which requires a stretched field and more solver
+steps. Augmented Neural ODEs \citep{dupont2019} lift the state to a higher
+dimension to relax this constraint. Our experiments stay in two dimensions,
+where the exact planar trace is cheap, and every comparison uses one seed.
+Scaling to images would require a free-form field with the Hutchinson
+estimator inside training, as in FFJORD, and the kinetic penalty of
+\citet{finlay2020} was designed for that setting.
