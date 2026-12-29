@@ -1,0 +1,184 @@
+\section{Theory for continuous normalizing flows}
+\label{app:cnf}
+
+\subsection{Proof of Theorem 1}
+
+\paragraph{Assumptions and flow map.}
+Let \(f:\mathbb R^D\times[0,1]\to\mathbb R^D\) be uniformly Lipschitz in \(z\),
+and assume that \(f\) and \(\partial f/\partial z\) are jointly continuous in
+\((z,t)\). This differentiability is an assumption beyond the statement of
+Theorem 1, and it holds for the gated planar field of Section \ref{sec:part2}. By
+Picard-Lindelöf (Appendix \ref{app:regularity}) every initial state
+\(z_0\) has a unique solution on \([0,1]\). Write \(\phi_t(z_0)\) for the
+state at time \(t\). Uniqueness makes \(\phi_t\) a bijection, whose inverse
+integrates the same ODE from \(t\) back to \(0\), and differentiability of
+\(f\) in \(z\) makes \(\phi_t\) continuously differentiable in \(z_0\).
+
+\paragraph{Variational equation.}
+Let \(J_t=\partial\phi_t/\partial z_0\) and
+\(A(t)=\partial f/\partial z\,(\phi_t(z_0),t)\). Differentiating
+\(\dot z=f(z,t)\) with respect to the initial state gives
+\[
+  \dot J_t=A(t)\,J_t,\qquad J_0=I .
+\]
+
+\paragraph{Jacobi's formula.}
+For a matrix \(A\) and \(\varepsilon\to0\),
+\(\det(I+\varepsilon A)=1+\varepsilon\operatorname{tr}A+O(\varepsilon^2)\).
+In the Leibniz expansion of the determinant, the identity permutation
+contributes \(\prod_i(1+\varepsilon A_{ii})=1+\varepsilon\operatorname{tr}A
++O(\varepsilon^2)\), and every other permutation moves at least two indices,
+so it contains at least two off-diagonal factors of order \(\varepsilon\).
+Since \(J_{t+\varepsilon}=(I+\varepsilon A(t)+o(\varepsilon))J_t\),
+\[
+  \det J_{t+\varepsilon}
+  =\bigl(1+\varepsilon\operatorname{tr}A(t)+o(\varepsilon)\bigr)\det J_t ,
+  \qquad
+  \frac{d}{dt}\det J_t=\operatorname{tr}A(t)\,\det J_t .
+\]
+With \(\det J_0=1\), this gives
+\(\det J_t=\exp\int_0^t\operatorname{tr}A(s)\,ds>0\), so the Jacobian never
+degenerates and keeps a positive sign.
+
+\paragraph{Conclusion.}
+If \(z_0\sim p_0\), the change of variables for the bijection \(\phi_t\)
+gives \(p_t(\phi_t(z_0))=p_0(z_0)/\det J_t\). Taking logarithms,
+\[
+  \log p_t(z(t))=\log p_0(z_0)-\int_0^t
+  \operatorname{tr}\Bigl(\frac{\partial f}{\partial z}(z(s),s)\Bigr)ds ,
+\]
+and differentiating in \(t\) gives Theorem 1. \citet{chen2018neural} reach
+the same result through a limit and l'Hôpital's rule; the variational
+equation makes the role of differentiability explicit and avoids the
+boundedness assumption on \(z(t)\) used in their proof. The same
+identity follows from the continuity equation
+\(\partial_t p+\nabla\cdot(pf)=0\): along a trajectory,
+\(\tfrac{d}{dt}p(z(t),t)=\partial_t p+f\cdot\nabla p=-p\,\nabla\cdot f\), and
+\(\nabla\cdot f=\operatorname{tr}(\partial f/\partial z)\).
+
+\subsection{Costate of the augmented state}
+
+\paragraph{Evaluation as a forward problem.}
+To use Appendix \ref{app:adjoint} as stated, run the evaluation in its own
+time \(\tau=1-t\in[0,1]\). The state \(s=(z,\ell)\) starts at \(s(0)=(x,0)\)
+and follows
+\[
+  \frac{ds}{d\tau}=G(s,\tau,\theta)
+  =\Bigl(-f(z,1-\tau),\;\operatorname{tr}\frac{\partial f}{\partial z}(z,1-\tau)\Bigr),
+\]
+so that \(z(1)\) is the base point and
+\(\ell(1)=\int_0^1\operatorname{tr}(\partial f/\partial z)\,dt\). The loss is
+the terminal cost
+\[
+  \Phi(s(1))=\tfrac12\|z(1)\|^2+\ell(1)+\tfrac D2\log 2\pi=-\log q_\theta(x).
+\]
+
+\paragraph{Costate equations.}
+Appendix \ref{app:adjoint} gives \(a(1)=\nabla\Phi=(z(1),1)\) and
+\(da/d\tau=-(\partial G/\partial s)^\top a\). The field \(G\) does not depend
+on \(\ell\), so \(da_\ell/d\tau=0\) and
+\[
+  a_\ell(\tau)=1\quad\text{for all }\tau .
+\]
+For the state,
+\(\partial G/\partial z\) stacks \(-\partial f/\partial z\) and the row
+\(\nabla_z\operatorname{tr}(\partial f/\partial z)^\top\), so
+\[
+  \frac{da_z}{d\tau}=\Bigl(\frac{\partial f}{\partial z}\Bigr)^{\!\top}a_z
+  -a_\ell\,\nabla_z\operatorname{tr}\frac{\partial f}{\partial z} .
+\]
+With \(a_\ell=1\) and \(d/d\tau=-d/dt\), this is the equation of Section
+\ref{sec:part2},
+\(\dot a_z=-(\partial f/\partial z)^\top a_z+\nabla_z\operatorname{tr}(\partial f/\partial z)\).
+The trace term contains second derivatives of \(f\), which reverse-mode
+differentiation supplies through one vector-Jacobian product of the
+augmented field.
+
+\paragraph{Gradient.}
+Appendix \ref{app:adjoint} gives
+\[
+  \nabla_\theta\Phi=\int_0^1\Bigl(\frac{\partial G}{\partial\theta}\Bigr)^{\!\top}a\,d\tau
+  =\int_0^1\Bigl[-\Bigl(\frac{\partial f}{\partial\theta}\Bigr)^{\!\top}a_z
+  +\nabla_\theta\operatorname{tr}\frac{\partial f}{\partial z}\Bigr]d\tau .
+\]
+Because \(a_\ell=1\), the trace enters the gradient with weight exactly one.
+In the original time, with \(H=a^\top F\) and
+\(F=(f,-\operatorname{tr}\,\partial f/\partial z)=-G\), the same expression
+reads \(\nabla_\theta\Phi=\int_1^0\partial H/\partial\theta\,dt\), integrated
+in the direction of the evaluation.
+
+\paragraph{A static control.}
+The parameters do not depend on time, so Pontryagin's minimum condition on
+\(H\) does not apply pointwise. Treating \(\theta\) as an extra state with
+\(\dot\theta=0\), its costate \(g\) obeys \(dg/d\tau=-\partial(a^\top G)/\partial\theta\)
+with \(g(1)=0\), and the free initial value of \(\theta\) makes \(g(0)\) the
+gradient above. This is the third component integrated by Algorithm 1.
+
+\subsection{Kinetic regularization: from Bolza to a terminal cost}
+
+\paragraph{Reduction.}
+The regularized loss for one data point is the Bolza cost
+\(\Phi(s(1))+\lambda\int_0^1\|f(z,1-\tau)\|^2d\tau\). Augment the state with
+\(k\), where \(dk/d\tau=\|f(z,1-\tau)\|^2\) and \(k(0)=0\). The loss becomes
+the terminal cost \(\Phi(s(1))+\lambda k(1)\). Since no component of the
+field depends on \(k\), its costate is constant, \(a_k\equiv\lambda\), exactly
+as for \(\ell\). The costate of \(z\) gains
+\(-\partial(\lambda\|f\|^2)/\partial z=-2\lambda(\partial f/\partial z)^\top f\)
+in \(\tau\), and the gradient gains
+\(2\lambda\int_0^1(\partial f/\partial\theta)^\top f\,d\tau\).
+
+\paragraph{Straight paths.}
+For any absolutely continuous path on \([0,1]\), Cauchy-Schwarz and the
+triangle inequality give
+\[
+  \int_0^1\|\dot z\|^2dt\;\ge\;\Bigl(\int_0^1\|\dot z\|\,dt\Bigr)^2
+  \;\ge\;\|z(1)-z(0)\|^2 ,
+\]
+with equality if and only if the path is a straight segment run at constant
+speed. For fixed endpoints, the kinetic energy is therefore minimized by
+straight lines at constant speed, the ideal straightness ratio of one, which
+the paths approach at \(\lambda=0.2\) in Table \ref{tab:kinetic}.
+
+\paragraph{Optimal transport.}
+The Benamou-Brenier formula \citep{benamou2000} writes the squared Wasserstein
+distance between two densities as a control problem,
+\[
+  W_2^2(\mu_0,\mu_1)=\min_{\rho,v}\int_0^1\!\!\int\rho_t(z)\|v_t(z)\|^2\,dz\,dt
+  \quad\text{subject to}\quad
+  \partial_t\rho+\nabla\cdot(\rho v)=0,\ \rho_0=\mu_0,\ \rho_1=\mu_1 .
+\]
+Our penalty averages \(\|f\|^2\) along trajectories that end at data points.
+When the model fits the data, these trajectories are distributed according to
+the model's \(\rho_t\), and the penalty is the Benamou-Brenier action of the
+field \(v=f\). The regularized problem thus trades likelihood against
+transport cost. Formally, if the model class contains a field that fits the
+data exactly, the limit \(\lambda\to0^+\) selects among exact fits the one of
+minimal action, that is the dynamic optimal transport flow from the base to
+the data. This is the heuristic behind \citet{finlay2020}; the gated planar
+field need not contain that flow.
+
+\subsection{The Hutchinson estimator}
+
+\paragraph{Unbiasedness.}
+Let \(\varepsilon\) be random with \(\mathbb E[\varepsilon\varepsilon^\top]=I\).
+Then \(\mathbb E[\varepsilon^\top J\varepsilon]
+=\sum_{i,j}J_{ij}\,\mathbb E[\varepsilon_i\varepsilon_j]=\operatorname{tr}J\).
+Since \(\varepsilon^\top J\varepsilon=\varepsilon^\top S\varepsilon\) with
+\(S=(J+J^\top)/2\), only the symmetric part matters.
+
+\paragraph{Gaussian probes.}
+Diagonalize \(S=Q\Lambda Q^\top\). Then \(\eta=Q^\top\varepsilon\sim\mathcal N(0,I)\)
+and \(\varepsilon^\top S\varepsilon=\sum_i\lambda_i\eta_i^2\), a sum of
+independent terms with \(\operatorname{Var}(\eta_i^2)=2\). Hence
+\(\operatorname{Var}=2\sum_i\lambda_i^2=2\|S\|_F^2\).
+
+\paragraph{Rademacher probes.}
+With \(\varepsilon_i\in\{\pm1\}\),
+\(\varepsilon^\top S\varepsilon=\sum_iS_{ii}+2\sum_{i<j}S_{ij}\varepsilon_i\varepsilon_j\).
+The diagonal part is deterministic. The products \(\varepsilon_i\varepsilon_j\),
+\(i<j\), have mean zero and variance one and are pairwise uncorrelated, since
+\(\mathbb E[\varepsilon_i\varepsilon_j\varepsilon_k\varepsilon_l]=0\) unless
+\(\{i,j\}=\{k,l\}\). Hence
+\(\operatorname{Var}=4\sum_{i<j}S_{ij}^2=2\bigl(\|S\|_F^2-\sum_iS_{ii}^2\bigr)\),
+never larger than the Gaussian variance, and \(S_{ii}=J_{ii}\). Averaging
+\(n\) independent probes divides either variance by \(n\).

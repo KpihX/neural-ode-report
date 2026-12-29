@@ -16,7 +16,7 @@ planar flow of \citet{rezende2015} uses
 \(g_k(z)=z+u_k\tanh(w_k^\top z+b_k)\). Its Jacobian is the identity plus a
 rank-one matrix, so the matrix determinant lemma gives
 \(\det\partial g_k/\partial z=1+h'(w_k^\top z+b_k)\,w_k^\top u_k\) in \(O(D)\).
-Invertibility requires \(w_k^\top u_k\ge-1\), which we enforce with the
+Invertibility is guaranteed by \(w_k^\top u_k\ge-1\), which we enforce with the
 reparametrized \(\hat u_k\) of the original paper. The price is
 expressiveness: each layer has one hidden unit and moves points along one
 direction, so a planar flow must be deep and narrow.
@@ -42,7 +42,8 @@ in the number of hidden units, because the trace is linear in \(f\): for a sum
 of rank-one units the traces add. Second, \(f\) itself need not be invertible.
 Picard-Lindelöf gives unique solutions, so trajectories cannot cross and the
 time-one map is a bijection whose inverse is the same ODE integrated backwards
-(Appendix \ref{app:regularity}). No architectural constraint such as
+(Appendix \ref{app:regularity}). Appendix \ref{app:cnf} gives the full proof
+of Theorem 1. No architectural constraint such as
 \(\hat u_k\) is needed.
 
 In practice we integrate the augmented state \((z,\ell)\) with
@@ -80,7 +81,8 @@ vector-Jacobian product. With \(S=(J+J^\top)/2\), the variance is
 \(2\|S\|_F^2\) for Gaussian probes and
 \(2(\|S\|_F^2-\sum_i J_{ii}^2)\) for Rademacher probes. On a random MLP field
 in dimension 128, the measured variances are \(58.9\) and \(58.0\) against
-predicted values of \(58.8\) and \(57.9\). In our two-dimensional experiments
+predicted values of \(58.8\) and \(57.9\). Appendix \ref{app:cnf} derives
+both variances. In our two-dimensional experiments
 the exact trace is cheap, so we keep it exact. Table \ref{tab:cnf-checks}
 collects these checks with those of the trained models.
 
@@ -132,7 +134,7 @@ Algorithm 1. At this equal planar budget the CNF reaches a test NLL of
 \(1.186\) against \(1.423\) for the planar flow. The planar flow captures the
 rough shape but blurs the inner tips and leaves a fold artifact, while the CNF
 separates the two moons (Figure \ref{fig:cnf-densities}). Both learned
-densities integrate to one on \([-5,5]^2\).
+densities integrate to one within \(0.2\%\) on \([-5,5]^2\).
 
 \begin{figure}[tbp]
 \centering
@@ -143,8 +145,8 @@ densities integrate to one on \([-5,5]^2\).
 
 The comparison holds the number of planar units fixed, not the total size.
 Each model has \(320\) planar parameters, and the gate network adds \(1120\)
-parameters to the CNF, for \(1440\) in total. The CNF also trains about thirty
-times more slowly, \(101\) seconds against \(3.5\) seconds, because every
+parameters to the CNF, for \(1440\) in total. The CNF also trains about twenty-four
+times more slowly, \(106\) seconds against \(4.4\) seconds, because every
 step solves a forward and a backward ODE. Because the flow is reversible, the
 same network also samples. Figure \ref{fig:cnf-transport} integrates Gaussian
 samples forwards: they split into two groups, then each group bends into a
@@ -165,10 +167,12 @@ budgets of \(2\), \(8\), \(32\) and \(64\) with the same protocol (Table
 \ref{tab:width-depth}, Figure \ref{fig:width-depth}). The planar flow improves
 up to 32 layers and degrades at 64, a sign that deep stacks of one-unit layers
 are hard to optimize. The CNF spends the budget in width inside one ODE and
-reaches a lower test NLL at every budget. The largest gap is at budget 8,
-\(1.271\) against \(1.574\). This supports the argument of the paper that
-width is easier to train than depth. The experiment uses one seed, so gaps of a
-few hundredths of a nat are within noise. The training time of the CNF grows
+matches or beats the planar flow at every budget, with clear gains at budgets
+8 and 64. The largest gap is at budget 8, \(1.271\) against \(1.574\). This is
+consistent with the argument of the paper that width is easier to train than
+depth, although the paper makes it on density matching with a KL objective
+(its Figure 4), not on maximum likelihood. The experiment uses one seed, so the
+gaps of a few hundredths of a nat at budgets 2 and 32 are within noise. The training time of the CNF grows
 with the budget because the learned dynamics need more solver work.
 
 \begin{table}[tbp]
@@ -179,10 +183,10 @@ with the budget because the learned dynamics need more solver work.
 \toprule
 Budget & Planar flow NLL & CNF NLL & Planar flow time & CNF time\\
 \midrule
-2 & \(2.459\) & \(2.430\) & \(0.9\) & \(6.3\)\\
-8 & \(1.574\) & \(1.271\) & \(1.2\) & \(27.2\)\\
-32 & \(1.237\) & \(1.196\) & \(2.1\) & \(39.7\)\\
-64 & \(1.423\) & \(1.186\) & \(3.5\) & \(100.8\)\\
+2 & \(2.459\) & \(2.430\) & \(1.3\) & \(7.3\)\\
+8 & \(1.574\) & \(1.271\) & \(1.6\) & \(34.1\)\\
+32 & \(1.237\) & \(1.196\) & \(3.4\) & \(46.7\)\\
+64 & \(1.423\) & \(1.186\) & \(4.4\) & \(106.4\)\\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -216,11 +220,12 @@ is constant and equal to its terminal value, \(a_\ell\equiv1\). The costate of
   \dot a_z=-\Bigl(\frac{\partial f}{\partial z}\Bigr)^{\!\top}a_z
            +\nabla_z\operatorname{tr}\Bigl(\frac{\partial f}{\partial z}\Bigr),
 \]
-which involves second derivatives of \(f\). The parameters are a static
+which involves second derivatives of \(f\). Appendix \ref{app:cnf} derives
+these equations and the gradient formula below. The parameters are a static
 vector rather than a time-varying control, so these equations do not give a
 pointwise minimization condition. They give the gradient
-\(\nabla_\theta\Phi=\int\partial H/\partial\theta\,dt\) that Adam uses, as in
-Part I.
+\(\nabla_\theta\Phi=\int_1^0\partial H/\partial\theta\,dt\) that Adam uses, with the
+integral taken in the direction of the evaluation, as in Part I.
 
 We check both facts on the trained CNF. Backpropagating through a 60-step RK4
 discretization gives \(a(t)\) at every step for a batch of 64 points. The
@@ -244,7 +249,7 @@ operations to a relative error of \(1.3\times10^{-9}\).
 The adaptive solver chooses its own number of steps, and each Dopri5 step
 evaluates \(f\) six times. During training the number of steps of the backward
 solve grows from 3 to 16 as the learned dynamics bend the Gaussian into two
-moons, as in Figure 3d of the paper. The depth of the continuous model is thus
+moons, as Figure 3d of the paper reports for the supervised ODE-Net. The depth of the continuous model is thus
 set by the solver and by the difficulty of the field, not by the architecture.
 
 The same mechanism gives a precision knob at test time
@@ -253,8 +258,8 @@ loosening the tolerance from \(10^{-8}\) to \(10^{-3}\) cuts the steps from 53 t
 5 and changes the test NLL by \(2.3\times10^{-3}\) nats. The trace is also
 much cheaper than a log-determinant. When a width-\(M\) planar update is
 written as an \(M\times M\) determinant per point, its log-determinant at
-\(M=256\) takes \(180\) ms against \(0.14\) ms for the CNF trace on a batch of
-256 points, a ratio of about 1250.
+\(M=256\) takes \(245\) ms against \(0.23\) ms for the CNF trace on a batch of
+256 points, a ratio of about 1000.
 
 \begin{figure}[tbp]
 \centering
@@ -273,7 +278,8 @@ The next subsection addresses it.
 \subsection{Kinetic regularization as a Bolza problem}
 
 Many fields carry the Gaussian onto the data, and the likelihood does not
-choose among them. Following \citet{finlay2020}, we add a running cost that
+choose among them. Following \citet{finlay2020}, and keeping only their kinetic term (they
+also penalize the Frobenius norm of the Jacobian), we add a running cost that
 penalizes the kinetic energy of the particles:
 \[
   \min_\theta\;\mathbb E_x\Bigl[-\log q_\theta(x)
@@ -281,13 +287,16 @@ penalizes the kinetic energy of the particles:
 \]
 Training was a problem with a terminal cost only. The running cost makes it a
 Bolza problem. The standard reduction to a terminal cost augments
-the state with \(k\), where \(\dot k=\|f\|^2\), integrated in the same solve.
+the state with \(k\), which accumulates \(\|f\|^2\) along the evaluation in the
+same solve (Appendix \ref{app:cnf} writes it in the evaluation time).
 Its costate is constant for the same reason as \(a_\ell\), and the costate of
 \(z\) gains one term proportional to \(\lambda(\partial f/\partial z)^\top f\).
-The penalty, averaged over particles, is the integrand of the
-Benamou-Brenier formulation of optimal transport \citep{benamou2000}. Its
-minimizers move each particle along a straight line at constant speed, which
-an adaptive solver integrates in few steps.
+The penalty, averaged over particles, is the action of the Benamou-Brenier
+formulation of optimal transport \citep{benamou2000}. Under the endpoint
+constraints its minimizers move particles along straight lines at constant
+speed, so the penalty pushes the flow toward straighter paths, which an
+adaptive solver integrates in fewer steps. Appendix \ref{app:cnf} writes the
+reduction and the link with optimal transport in detail.
 
 We train the same CNF with \(M=64\) and the protocol above for
 \(\lambda\in\{0,0.01,0.05,0.2\}\). We report the test NLL without the
@@ -298,9 +307,10 @@ steps instead of 16, the kinetic energy drops from \(3.41\) to \(1.19\), and the
 test NLL is unchanged, \(1.183\) against \(1.186\). At \(\lambda=0.2\) the paths
 are almost straight and the solver needs 8 steps, but the NLL rises to
 \(1.216\). The weight \(\lambda\) is thus a knob between likelihood and
-integration cost. The gain in wall-clock time is smaller than the gain in
-steps, \(6\%\) at \(\lambda=0.05\) and \(21\%\) at \(\lambda=0.2\), because the
-early iterations are cheap for every \(\lambda\).
+integration cost. Training time falls from about 110 seconds to 81 seconds at
+\(\lambda=0.05\) and 77 seconds at \(\lambda=0.2\). Wall-clock times vary from
+one execution to the next on the same machine, while the step counts and
+likelihoods are reproduced to three decimals, so we read the times as indicative.
 
 \begin{table}[tbp]
 \centering
@@ -310,10 +320,10 @@ early iterations are cheap for every \(\lambda\).
 \toprule
 \(\lambda\) & Test NLL & Kinetic energy & Solver steps & Straightness & Time\\
 \midrule
-0 & \(1.186\) & \(3.41\) & 16 & \(1.27\) & 101\\
-0.01 & \(1.188\) & \(2.20\) & 14 & \(1.24\) & 105\\
-0.05 & \(1.183\) & \(1.19\) & 11 & \(1.16\) & 95\\
-0.2 & \(1.216\) & \(0.58\) & 8 & \(1.04\) & 80\\
+0 & \(1.186\) & \(3.41\) & 16 & \(1.27\) & 111\\
+0.01 & \(1.188\) & \(2.20\) & 14 & \(1.24\) & 110\\
+0.05 & \(1.183\) & \(1.19\) & 11 & \(1.16\) & 81\\
+0.2 & \(1.216\) & \(0.58\) & 8 & \(1.04\) & 77\\
 \bottomrule
 \end{tabularx}
 \end{table}
