@@ -1,3 +1,58 @@
 \section{Conclusion}
+\section{Conclusion}
 
-\textit{TODO (Hamza Guelzim and the team).} Synthesize the evidence and limitations across the three parts once all sections are in place.
+The Neural ODE framework introduced by Chen et al.
+\cite{chen2018neural} creates a natural link between deep
+learning, numerical analysis, and continuous-time dynamical
+systems. Its key benefits include memory-efficient gradient
+computation using the adjoint method, adaptable computational
+effort, and the ability to process irregularly sampled data.
+However, these advantages come with computational and numerical
+challenges. These challenges include the expense of repeated
+ODE solves, sensitivity to solver tolerances, and possible
+numerical errors during backward integration. Our experiments
+show how these trade-offs impact three different applications.
+
+In Part I, we connected the continuous adjoint method with
+Pontryagin's maximum principle and checked the accuracy of the
+resulting gradients against automatic differentiation and finite
+differences. We also showed that saving memory could affect
+numerical stability during backward reconstruction. While the
+classification experiment revealed some limits of weight sharing,
+the damped pendulum experiment demonstrated the benefits of
+adding physical knowledge to the model. The dissipative
+port-Hamiltonian architecture achieved significantly lower
+prediction errors with fewer parameters while ensuring the
+dissipation of its learned energy. Additionally, our collocation
+experiment indicated that training without repeated ODE solves
+could enhance both computational efficiency and prediction
+accuracy on this benchmark.
+
+In Part II, we confirmed the instantaneous change-of-variables
+formula and showed how Continuous Normalizing Flows make density
+estimation easier by replacing a log-determinant with a trace.
+Our experiments on the two-moons dataset indicated that
+increasing the width of a continuous flow can be more effective
+than increasing the depth of a discrete planar flow with the
+same number of planar units. However, the extra cost of
+numerical integration led to much longer training times.
+By viewing maximum-likelihood training as an optimal control
+problem, we further demonstrated that moderate kinetic
+regularization can create straighter trajectories and cut down
+the number of solver steps while maintaining likelihood
+performance.
+
+In Part III, we examined the forecasting abilities of Latent
+ODEs and recurrent neural networks through five experiments
+on noisy spiral trajectories. The Latent ODE outperformed the
+RNN with intermediate observation counts and over longer
+forecast horizons, while the RNN performed better with very
+sparse or fully observed trajectories. The Latent ODE also
+showed more resilience to changes in observation times,
+whereas both models had limited sensitivity to the tested
+noise levels. Furthermore, longer training did not always
+lead to better extrapolation accuracy, highlighting the gap
+between the training objectives and the forecasting task.
+These results stress that the predictive strength of
+continuous-time models is highly influenced by the observation
+pattern and the forecast horizon.
