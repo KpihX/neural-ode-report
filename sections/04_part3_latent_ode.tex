@@ -1,3 +1,217 @@
 \section{Part III: Latent Ordinary Differential Equations}
+\section{Part III: Latent ODEs and Spiral Forecasting}
+\label{sec:part3}
 
+\subsection{Inferring the initial condition}
+
+Take two spirals that pass through the same point in opposite directions.
+A single position gives us the radius and angle at that time. To decide
+which way to continue the curve we need a second observation. With noisy
+positions, the time between observations also matters. We revisit the
+spiral experiment of \citet[Section 5.1]{chen2018neural} and ask how much
+of this information survives a forecast of 100 steps.
+
+We sample \(t_j=8j/199\) for \(j=0,\ldots,199\). The clean position is
+\[
+ x(t)=r_0 e^{-0.13t}
+ \begin{pmatrix}
+ \cos(\varphi+s\omega t)\\
+ \sin(\varphi+s\omega t)
+ \end{pmatrix}.
+\]
+Half the spirals have \(s=1\) and half have \(s=-1\). We draw \(r_0\),
+\(\varphi\) and \(\omega\) independently and uniformly on \([0.8,1.2]\),
+\([-\pi,\pi]\) and \([1.7,2.1]\). We observe \(y_j=x(t_j)+\eta_j\)
+with independent Gaussian noise of standard deviation \(\sigma=0.04\)
+per coordinate. We retain a set \(I\) of \(k\) indices from the first
+100 points. The remaining half of each trajectory supplies the clean
+forecast targets.
+
+The initial condition in Part I was given. Here even the observation at
+\(t=0\) can be missing. A recurrent encoder with 25 hidden units reads
+\((y_j,t_j/4)\) in reverse time order. Its final state gives four means
+and four log variances for the state at \(t=0\). With
+\(\mathcal D=\{(t_j,y_j):j\in I\}\), we write
+\[
+ q_\phi(z_0\mid\mathcal D)=
+ \mathcal N(\mu,\operatorname{diag}(e^\ell)),\qquad
+ z_0=\mu+e^{\ell/2}\odot\epsilon,\qquad
+ \epsilon\sim\mathcal N(0,I_4).
+\]
+We integrate \(\dot z=f_\theta(z)\) from \(z(0)=z_0\) and decode
+\(\hat x(t)=g_\psi(z(t))\). The field and decoder each have one hidden
+layer of 20 units with a hyperbolic tangent activation. Dopri5 uses
+relative and absolute tolerances of \(10^{-5}\) and \(10^{-6}\).
+We differentiate through the solver.
+
+For one draw of \(z_0\), the negative evidence lower bound per observed
+coordinate, up to an additive constant, is estimated by
+\[
+ \mathcal L =
+ \frac{1}{2k}\left[
+ \sum_{j\in I}\frac{\|y_j-g_\psi(z(t_j))\|^2}{2\sigma^2}
+ +D_{\mathrm{KL}}\bigl(q_\phi(z_0\mid\mathcal D)\,\|\,\mathcal N(0,I_4)\bigr)
+ \right].
+\]
+The first term scores the reconstruction at the retained times. The
+second charges once per spiral for moving the inferred distribution
+away from the common prior. At test time we decode 20 draws and average
+the positions before scoring them.
+
+\FloatBarrier
+\subsection{Training and forecast error}
+
+The recurrent baseline has 25 hidden units and uses the observed positions
+in chronological order to predict the next retained position. At test time
+the RNN feeds each prediction back as its next input. The latent ODE
+advances its hidden state without feeding decoded positions back into the field.
+
+We use 800 training spirals and \(N=200\) test spirals. For each trajectory
+we take the first \(k\) entries of a random permutation of the past
+indices and sort them by time. The sets are nested as \(k\) grows and
+shared across architectures. We report ten separate fits, one per model and observation count,
+with 350 Adam updates, batches of 64 and a learning rate of \(0.003\).
+For a horizon \(H\) we report
+\[
+ \mathrm{RMSE}(H)=
+ \left(\frac{1}{2NH}\sum_{i=1}^N\sum_{j=100}^{99+H}
+ \|\hat x_i(t_j)-x_i(t_j)\|^2\right)^{1/2}.
+\]
+
+% Results
+\FloatBarrier
+\subsection{How many observations do we need?}
+
+Figure \ref{fig:latent_count} shows two changes in ranking. With ten
+observations the RNN leads by \(0.1178\). The latent ODE leads at 30, 50
+and 70 observations. Its largest advantage occurs at 70 points, where
+the RNN reaches its highest error. With the full grid the RNN leads again.
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.64\linewidth]{assets/figures/latent_count.pdf}
+\caption{Each marker represents a separate fit. Both models forecast the same 100 future positions at every observation count.}
+\label{fig:latent_count}
+\end{figure}
+
+\begin{table}[!htbp]
+\centering
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Observations & 10 & 30 & 50 & 70 & 100\\
+\midrule
+RNN & 0.4287 & 0.4904 & 0.5124 & 0.5414 & 0.2501\\
+Latent ODE & 0.5466 & 0.3842 & 0.4363 & 0.3764 & 0.3661\\
+\bottomrule
+\end{tabular}
+\caption{Forecast RMSE for five observation counts.}
+\label{tab:latent_1}
+\end{table}
+
+Moving from 70 to 100 observations more than halves the RNN error.
+At 100 observations every training transition spans one grid interval,
+exactly the spacing used during forecasting. The comparison therefore
+changes both the amount of information and the distribution of time gaps.
+
+\subsection{Does a longer fit improve the forecast?}
+
+For the next four experiments we use the fits with 30 observations.
+Figure \ref{fig:latent_training} follows the same two fits through training.
+Both reach their lowest recorded test error at the first checkpoint.
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.64\linewidth]{assets/figures/latent_training.pdf}
+\caption{Test RMSE at five stages of training. Each model sees 30 observations and forecasts 100 steps.}
+\label{fig:latent_training}
+\end{figure}
+
+The RNN learns to predict one observed position from its history.
+During forecasting it must use its own predictions. The latent ODE learns
+to reconstruct the observed past and must extrapolate beyond it. Neither
+objective directly scores the next 100 steps. We retain the final weights
+for both models. Selecting a checkpoint would require a validation set.
+
+\FloatBarrier
+\subsection{How far ahead can we forecast?}
+
+The RNN leads by \(0.0099\) over the first ten steps. At 30 steps its
+error reaches \(0.5680\), while the latent ODE scores \(0.3529\)
+(Figure \ref{fig:latent_horizon}). The latent ODE retains its advantage
+at the three longer horizons.
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.64\linewidth]{assets/figures/latent_horizon.pdf}
+\caption{RMSE over the first 10, 30, 50, 70 and 100 steps of the same forecasts. Both models use 30 observations.}
+\label{fig:latent_horizon}
+\end{figure}
+
+The lower RNN score at 100 steps than at 30 means that the later points
+have smaller mean squared error. As the radius decreases, even a constant
+angular discrepancy can produce a smaller distance in the plane.
+
+\subsection{Where should the observations fall?}
+
+We fix the first and last observations at indices 0 and 99. This holds
+the delay before forecasting constant. The regular grid uses rounded
+indices. The random grid samples 28 interior points. The early pattern
+puts 24 points in the first 30 slots. Reversing it gives the late pattern.
+The central gap leaves indices 25 through 74 unobserved.
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.64\linewidth]{assets/figures/latent_sampling.pdf}
+\caption{Each row compares two forecasts from the same 30 observation times. Smaller errors lie further to the left.}
+\label{fig:latent_sampling}
+\end{figure}
+
+The RNN performs best with early observations (\(0.4669\)) and the latent
+ODE with late observations (\(0.3769\)). Across the five patterns the
+range of RMSE is \(0.0386\) for the RNN and \(0.0096\) for the latent ODE
+(Figure \ref{fig:latent_sampling}). Both models forecast beyond the window.
+We do not score interpolation across the gap.
+
+\FloatBarrier
+\subsection{How sensitive are forecasts to measurement noise?}
+
+We restore the random observation times from the first experiment.
+For each spiral we rescale the same Gaussian perturbations and leave
+the clean targets unchanged. Figure \ref{fig:latent_noise} subtracts
+each model's error at the training noise level so that small changes
+remain visible. Table \ref{tab:latent_5} gives the absolute scores.
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.64\linewidth]{assets/figures/latent_noise.pdf}
+\caption{Change in forecast RMSE relative to each model at \(\sigma=0.04\). One vertical unit represents \(0.001\) RMSE.}
+\label{fig:latent_noise}
+\end{figure}
+
+\begin{table}[!htbp]
+\centering
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Noise level & 0.00 & 0.02 & 0.04 & 0.06 & 0.08\\
+\midrule
+RNN & 0.490536 & 0.490469 & 0.490420 & 0.490384 & 0.490361\\
+Latent ODE & 0.384038 & 0.384102 & 0.384216 & 0.384363 & 0.384469\\
+\bottomrule
+\end{tabular}
+\caption{Absolute RMSE for each test noise level. The training noise level remains fixed.}
+\label{tab:latent_5}
+\end{table}
+
+Doubling the noise standard deviation from \(0.04\) to \(0.08\) increases
+the latent ODE error by about \(0.00025\). The RNN error falls by about
+\(0.00006\). These shifts are small compared with the effect of moving
+the observation times. A single noise realization per trajectory gives
+little evidence that increasing the noise improves the RNN.
+
+\subsection{Scope of the comparison}
+
+The latent ODE wins at the three intermediate observation counts,
+but the ranking reported by \citet[Table 2]{chen2018neural} does not
+hold across our full range. At 30 observations the ranking also depends
+on the forecast horizon. Measuring angular error separately would help
+distinguish recovery of the phase from a reduction in radial error.
+
+All five experiments use one split and base seed 42. We recomputed the
+scores together on CPU with PyTorch 2.8.0 and torchdiffeq 0.2.5. Repeated
+fits across seeds would help quantify the uncertainty in these comparisons.
 \textit{TODO (Hamza Guelzim).} Add the latent ODE model, its training objective and the irregular-sampling results.
